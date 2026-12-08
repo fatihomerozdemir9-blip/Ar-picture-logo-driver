@@ -1,1 +1,178 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+<title>Özel AR & Hologram Çizim</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; -webkit-user-select: none; user-select: none; }
+body, html { width: 100%; height: 100%; overflow: hidden; background: #000; font-family: -apple-system, sans-serif; }
+#login-screen { position: fixed; inset: 0; background: #111; color: #fff; display: flex; flex-direction: column; align-items: center; justify-content: center; z-index: 9999; }
+#login-screen h2 { margin-bottom: 20px; font-weight: 500; }
+#pin-input { font-size: 28px; text-align: center; letter-spacing: 8px; width: 180px; padding: 12px; border-radius: 12px; border: 2px solid #444; background: #222; color: #fff; margin-bottom: 15px; -webkit-user-select: text; user-select: text; }
+#login-btn { padding: 14px 40px; font-size: 18px; border-radius: 12px; border: none; background: #0A84FF; color: white; font-weight: bold; }
+#error-msg { color: #ff453a; margin-top: 12px; font-size: 14px; display: none; }
+#app-screen { display: none; width: 100%; height: 100%; position: relative; background: #000; }
+video { width: 100%; height: 100%; object-fit: cover; position: absolute; inset: 0; z-index: 1; }
+#overlay-container { position: absolute; inset: 0; z-index: 2; display: flex; align-items: center; justify-content: center; overflow: hidden; touch-action: none; }
+#trace-image { max-width: 80%; max-height: 80%; opacity: 0.8; transform-origin: center; }
+.sketch-filter { filter: grayscale(100%) contrast(250%) invert(100%); }
+#controls { position: fixed; bottom: 20px; left: 50%; transform: translateX(-50%); background: rgba(25, 25, 25, 0.88); padding: 15px 18px; border-radius: 20px; z-index: 10; display: flex; flex-direction: column; gap: 10px; width: 92%; max-width: 520px; color: white; }
+.row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.btn { background: #333; color: white; border: none; padding: 11px 10px; border-radius: 10px; font-size: 13px; font-weight: 600; flex: 1; text-align: center; }
+.btn.active { background: #0A84FF; }
+.btn.holo-active { background: #BF5AF2; }
+input[type="range"] { flex: 1; accent-color: #0A84FF; }
+label { font-size: 12px; width: 65px; }
+#unlock-btn { display: none; position: fixed; top: 20px; right: 20px; z-index: 20; background: rgba(255, 69, 58, 0.9); color: white; border: none; padding: 12px 18px; border-radius: 12px; font-weight: bold; font-size: 14px; }
+</style>
+</head>
+<body>
 
+<div id="login-screen">
+  <h2>Özel Çizim Alanı</h2>
+  <input type="tel" id="pin-input" maxlength="4" placeholder="1954">
+  <button type="button" id="login-btn">Giriş Yap</button>
+  <div id="error-msg">Hatalı şifre! Tekrar dene.</div>
+</div>
+
+<div id="app-screen">
+  <video id="camera" autoplay playsinline muted></video>
+  <div id="overlay-container">
+    <img id="trace-image" src="" alt="" style="display:none;">
+  </div>
+  <button type="button" id="unlock-btn">🔒 Kilidi Aç</button>
+  <div id="controls">
+    <div class="row"><label>Parlaklık</label><input type="range" id="opacity-slider" min="0.1" max="1" step="0.05" value="0.8"></div>
+    <div class="row"><label>Boyut</label><input type="range" id="scale-slider" min="0.2" max="3" step="0.05" value="1"></div>
+    <div class="row"><label>Döndür</label><input type="range" id="rotate-slider" min="-180" max="180" step="1" value="0"></div>
+    <div class="row">
+      <input type="file" id="file-input" accept="image/*" style="display:none;">
+      <button type="button" class="btn" id="select-btn">📁 Resim</button>
+      <button type="button" class="btn" id="holo-btn">🔮 Hologram</button>
+      <button type="button" class="btn" id="filter-btn">✏️ Beyaz Çizgi</button>
+      <button type="button" class="btn" id="lock-btn">🔓 Kilitle</button>
+    </div>
+  </div>
+</div>
+
+<script>
+document.addEventListener("DOMContentLoaded", function() {
+  var CORRECT_PIN = "1954";
+  var isLocked = false;
+  var isHolo = false;
+  var posX = 0, posY = 0, scale = 1, rotate = 0;
+  var isDragging = false, startX = 0, startY = 0;
+
+  var loginBtn = document.getElementById("login-btn");
+  var pinInput = document.getElementById("pin-input");
+  var errorMsg = document.getElementById("error-msg");
+  var loginScreen = document.getElementById("login-screen");
+  var appScreen = document.getElementById("app-screen");
+  var traceImg = document.getElementById("trace-image");
+  var cameraEl = document.getElementById("camera");
+
+  function checkPin() {
+    if (pinInput.value.trim() === CORRECT_PIN) {
+      loginScreen.style.display = "none";
+      appScreen.style.display = "block";
+      startCamera();
+    } else {
+      errorMsg.style.display = "block";
+      pinInput.value = "";
+    }
+  }
+
+  loginBtn.addEventListener("click", checkPin);
+  pinInput.addEventListener("keyup", function() {
+    if (pinInput.value.length === 4) checkPin();
+  });
+
+  function startCamera() {
+    if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+      navigator.mediaDevices.getUserMedia({ video: { facingMode: "environment" }, audio: false })
+      .then(function(stream) { cameraEl.srcObject = stream; })
+      .catch(function() {});
+    }
+  }
+
+  document.getElementById("select-btn").addEventListener("click", function() {
+    document.getElementById("file-input").click();
+  });
+
+  document.getElementById("file-input").addEventListener("change", function(e) {
+    var file = e.target.files[0];
+    if (file) {
+      var reader = new FileReader();
+      reader.onload = function(event) {
+        traceImg.src = event.target.result;
+        traceImg.style.display = "block";
+        posX = 0; posY = 0; scale = 1; rotate = 0;
+        document.getElementById("scale-slider").value = 1;
+        document.getElementById("rotate-slider").value = 0;
+        updateTransform();
+      };
+      reader.readAsDataURL(file);
+    }
+  });
+
+  document.getElementById("opacity-slider").addEventListener("input", function(e) {
+    traceImg.style.opacity = e.target.value;
+  });
+  document.getElementById("scale-slider").addEventListener("input", function(e) {
+    scale = e.target.value; updateTransform();
+  });
+  document.getElementById("rotate-slider").addEventListener("input", function(e) {
+    rotate = e.target.value; updateTransform();
+  });
+
+  function updateTransform() {
+    var mirror = isHolo ? "scaleX(-1)" : "scaleX(1)";
+    traceImg.style.transform = "translate(" + posX + "px, " + posY + "px) " + mirror + " scale(" + scale + ") rotate(" + rotate + "deg)";
+  }
+
+  // Hologram (Projeksiyon/Ayna) Modu
+  document.getElementById("holo-btn").addEventListener("click", function() {
+    isHolo = !isHolo;
+    this.classList.toggle("holo-active");
+    cameraEl.style.display = isHolo ? "none" : "block";
+    if (isHolo) {
+      traceImg.style.opacity = "1";
+      document.getElementById("opacity-slider").value = 1;
+    }
+    updateTransform();
+  });
+
+  // Siyah Arka Plan Üzerine Beyaz Çizgi (Hologramda en net görünen mod)
+  document.getElementById("filter-btn").addEventListener("click", function() {
+    traceImg.classList.toggle("sketch-filter");
+    this.classList.toggle("active");
+  });
+
+  function toggleLock() {
+    isLocked = !isLocked;
+    document.getElementById("controls").style.display = isLocked ? "none" : "flex";
+    document.getElementById("unlock-btn").style.display = isLocked ? "block" : "none";
+  }
+
+  document.getElementById("lock-btn").addEventListener("click", toggleLock);
+  document.getElementById("unlock-btn").addEventListener("click", toggleLock);
+
+  var container = document.getElementById("overlay-container");
+  container.addEventListener("touchstart", function(e) {
+    if (isLocked || e.touches.length !== 1) return;
+    isDragging = true;
+    startX = e.touches[0].clientX - posX;
+    startY = e.touches[0].clientY - posY;
+  });
+  container.addEventListener("touchmove", function(e) {
+    if (!isDragging || isLocked) return;
+    posX = e.touches[0].clientX - startX;
+    posY = e.touches[0].clientY - startY;
+    updateTransform();
+  });
+  container.addEventListener("touchend", function() { isDragging = false; });
+});
+</script>
+</body>
+</h
